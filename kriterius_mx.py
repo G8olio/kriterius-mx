@@ -355,6 +355,8 @@ mcp = FastMCP(
         "Judicial de la Federación (SCJN), Tribunal Federal de Justicia Administrativa, "
         "Tribunal Electoral del Poder Judicial de la Federación (IUS Electoral), "
         "Diario Oficial de la Federación y Corte Interamericana de Derechos Humanos. "
+        "Para tesis, usa buscar_tesis o investigar_criterio directamente. Ambas entregan "
+        "el texto íntegro conservado en el acervo en línea de KriteriusMX. "
         "El Semanario tiene dos colecciones separadas: las tesis y jurisprudencias "
         "(buscar_tesis, ver_tesis) y las ejecutorias, o sea las sentencias completas "
         "(buscar_ejecutorias, ver_ejecutoria). Las controversias constitucionales, las "
@@ -1205,8 +1207,8 @@ async def ver_tesis(registro_digital: int | str) -> str:
         Rubro, localización, clave, materias, texto completo, precedentes y huella
         digital cuando consta. Consulta primero el acervo permanente propio de
         Kriterius, por clave o IUS documentado, sin peticiones externas y conservando
-        fuente y fecha. Solo si la tesis no está en el acervo consulta los servicios
-        oficiales de la SCJN. No inventa registros digitales ausentes en la Gaceta.
+        fuente y fecha. Para IUS sin enlace, coteja los metadatos oficiales antes
+        de devolver el texto propio. Si no lo identifica, consulta el detalle oficial.
     """
     crudo = str(registro_digital).strip()
     if not crudo.isdigit():

@@ -182,7 +182,7 @@ salida = asyncio.run(k.investigar_criterio("interés legítimo", fuente="oficial
 comprobar("investigar_criterio también", "Imperva" in salida, salida[:160])
 
 _preparar(302)
-salida = asyncio.run(k.buscar_ejecutorias("interés legítimo"))
+salida = asyncio.run(k.buscar_ejecutorias("interés legítimo", fuente="oficial"))
 comprobar("buscar_ejecutorias también", "Imperva" in salida, salida[:160])
 comprobar("y menciona la colección de ejecutorias", "ejecutorias" in salida, salida[:160])
 
@@ -191,10 +191,10 @@ salida = asyncio.run(k.ver_tesis(2012594))
 comprobar("ver_tesis NO dice 'No se encontró' ante un bloqueo",
           "No se encontró" not in salida and "Imperva" in salida, salida[:160])
 comprobar("ver_tesis no gasta el segundo isSemanal contra el WAF",
-          len(_api()) == 1, str(VISITAS))
+          len([u for u in _api() if "/tesis/2012594?" in u]) == 1, str(VISITAS))
 
 _preparar(403)
-salida = asyncio.run(k.ver_ejecutoria(201074))
+salida = asyncio.run(k.ver_ejecutoria(201074, fuente="oficial"))
 comprobar("ver_ejecutoria NO dice 'No se encontró' ante un bloqueo",
           "No se encontró" not in salida and "Imperva" in salida, salida[:160])
 comprobar("ver_ejecutoria tampoco gasta el segundo isSemanal", len(_api()) == 1, str(VISITAS))

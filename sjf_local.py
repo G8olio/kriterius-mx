@@ -740,7 +740,9 @@ def formatear_busqueda(resultados: list[dict], consulta: str, motivo: str | None
                 f"tesis anteriores a octubre de 2011.")
     total = len(resultados)
     paginas = max(1, (total + por_pagina - 1) // por_pagina)
-    pagina = max(1, min(pagina, paginas))
+    pagina = max(1, pagina)
+    if pagina > paginas:
+        return f"{encabezado}\n\nFin de resultados para '{consulta}'. Última página: {paginas}."
     trozo = resultados[(pagina - 1) * por_pagina: pagina * por_pagina]
 
     L = [encabezado, "",
