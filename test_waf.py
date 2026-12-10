@@ -173,12 +173,12 @@ comprobar("un timeout sigue siendo pasajero",
 print("\n— Las tools —")
 
 _preparar(302)
-salida = asyncio.run(k.buscar_tesis("interés legítimo"))
+salida = asyncio.run(k.buscar_tesis("interés legítimo", fuente="oficial"))
 comprobar("buscar_tesis devuelve el aviso como contenido, no una excepción",
           "Imperva" in salida and "respondió 302" not in salida, salida[:160])
 
 _preparar(403)
-salida = asyncio.run(k.investigar_criterio("interés legítimo"))
+salida = asyncio.run(k.investigar_criterio("interés legítimo", fuente="oficial"))
 comprobar("investigar_criterio también", "Imperva" in salida, salida[:160])
 
 _preparar(302)
@@ -201,7 +201,7 @@ comprobar("ver_ejecutoria tampoco gasta el segundo isSemanal", len(_api()) == 1,
 
 # Con el API sano todo sigue igual
 _preparar(200, RESPUESTA_BUSQUEDA)
-salida = asyncio.run(k.buscar_tesis("interés legítimo"))
+salida = asyncio.run(k.buscar_tesis("interés legítimo", fuente="oficial"))
 comprobar("con el API sano buscar_tesis sigue devolviendo resultados",
           "2032523" in salida and "Imperva" not in salida, salida[:160])
 

@@ -25,12 +25,13 @@ Desde el 3 de septiembre de 2026 Imperva rechaza a los clientes automatizados en
 `sjf2.scjn.gob.mx`. La Corte publica los mismos documentos en su programa de datos
 abiertos, el [Repositorio de la SCJN](https://bicentenario.scjn.gob.mx/repositorio-scjn),
 con manual para programadores, el mismo registro digital y una huella SHA-256 por
-documento. Las búsquedas consultan ese repositorio cuando sjf2 no contesta y, después,
-el acervo de Kriterius. Para entregar textos completos, `ver_tesis` consulta primero
-el **acervo permanente propio**, por clave o registro digital documentado. Una tesis
-presente en Kriterius se sirve sin peticiones externas. Solo una tesis ausente requiere
-consultar las fuentes oficiales. La respuesta conserva procedencia, fecha y texto
-íntegro; la Gaceta no permite inventar registros digitales. El conector se presenta con
+documento. Las búsquedas por tema y la investigación de criterios consultan primero
+el acervo en línea de Kriterius y entregan el texto de la Gaceta, sus precedentes y su
+fuente en la misma respuesta. Si el acervo no tiene resultados, consultan los servicios
+oficiales. Con `fuente="oficial"` se puede iniciar la búsqueda en el Semanario.
+La lectura por clave o IUS ya documentado se resuelve en el acervo. Para un IUS
+pendiente, el conector busca el número en el catálogo del SJF y exige coincidencia
+de registro, época, clave y rubro antes de atribuirle un texto conservado. El conector se presenta con
 su propio User-Agent. El Repositorio también es la fuente de las sentencias del SIJ:
 expediente, ponente, fecha, resolutivos y votación de los 106 mil asuntos resueltos por la
 SCJN, publicados o no en el Semanario. Detalle del contrato en `repositorio_scjn.py`.

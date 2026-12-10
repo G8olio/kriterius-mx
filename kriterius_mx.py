@@ -38,7 +38,7 @@ import ejecutorias_local
 
 # Única fuente del número de versión. server_http.py la importa de aquí para que
 # /salud y estado_conector no puedan volver a discrepar.
-VERSION = "2.17.0"
+VERSION = "2.17.1"
 POLITICA_TEXTOS_COMPLETOS = "acervo_propio_primero"
 
 BASE = "https://sjf2.scjn.gob.mx/services/sjftesismicroservice/api/public"
@@ -833,6 +833,7 @@ def _linea_resultado(d: dict) -> list[str]:
         f"[{_strip_html(d.get('rubro'))}], [{organo}], "
         f"[{'Jurisprudencia' if es_j else 'Tesis Aislada'}], "
         f"[{tipo_int}], [{epoca}], [{d.get('ius')}]",
+        *([f"Clave: {_strip_html(d['claveTesis'])}"] if d.get("claveTesis") else []),
         f"{HOST}/detalle/tesis/{d.get('ius')}",
         "",
     ]
@@ -874,10 +875,13 @@ async def buscar_tesis(
     tipo: str | None = None,
     incluir_precedentes: bool = False,
     pagina: int = 1,
-    por_pagina: int = 20,
+    por_pagina: int = 3,
     orden: str = "jerarquia",
+    incluir_texto: bool = True,
+    fuente: str = "auto",
 ) -> str:
-    """Busca tesis y jurisprudencia en el Semanario Judicial de la Federación (SCJN).
+    """Busca primero en el acervo en línea de KriteriusMX y devuelve los textos íntegros.
+    Cuando la consulta queda fuera de su cobertura, busca en el SJF.
 
     Args:
         consulta: Expresión de búsqueda. Usa comillas dobles para frases exactas,
@@ -889,17 +893,28 @@ async def buscar_tesis(
         incluir_precedentes: Si True, también busca la expresión en los precedentes.
         pagina: Página de resultados (desde 1).
         por_pagina: Resultados por página (máx. recomendado 50).
+        incluir_texto: Devuelve por defecto el cuerpo completo de cada ficha conservada.
+        fuente: "auto" consulta primero Kriterius. "oficial" inicia en el portal judicial.
         orden: "jerarquia" (default) ordena por obligatoriedad — órgano
             (Pleno > Salas > Plenos Regionales > Plenos de Circuito > TCC),
             jurisprudencia antes que aislada, época más reciente y coincidencia
             en el rubro. "fecha" respeta el orden nativo del SJF.
 
     Returns:
-        Lista de resultados con registro digital, tipo, rubro, localización y link
-        directo (https://sjf2.scjn.gob.mx/detalle/tesis/{registro}). Al citar un
-        criterio al usuario incluye SIEMPRE su link, para ir directo al texto oficial.
-        Usa ver_tesis(registro_digital) para leer el texto íntegro.
+        Texto íntegro, clave y fuente de las fichas conservadas. Al citar, incluye la liga
+        al PDF oficial o a la ficha del SJF si consta el registro digital.
     """
+    if fuente not in ("auto", "oficial"):
+        return 'fuente debe ser "auto" u "oficial".'
+    if fuente == "auto" and re.fullmatch(r"[1-9][0-9]{5,7}", consulta.strip()):
+        return await ver_tesis(consulta.strip())
+    if fuente == "auto" and _hay_respaldo():
+        resultados = sjf_local.buscar(consulta, epocas=epocas, tipo=tipo,
+                                      incluir_precedentes=incluir_precedentes, orden=orden)
+        if resultados:
+            return sjf_local.formatear_busqueda(
+                resultados, consulta, pagina=max(pagina, 1), por_pagina=min(max(por_pagina, 1), 50),
+                incluir_texto=incluir_texto, orden=orden)
     body = _search_body(consulta, epocas, incluir_precedentes)
     page, size = max(pagina, 1) - 1, min(max(por_pagina, 1), 50)
     aviso_repo = ""
@@ -920,7 +935,8 @@ async def buscar_tesis(
                                           incluir_precedentes=incluir_precedentes)
             return sjf_local.formatear_busqueda(resultados, consulta, _motivo_respaldo(e),
                                                 pagina=max(pagina, 1),
-                                                por_pagina=min(max(por_pagina, 1), 50))
+                                                por_pagina=min(max(por_pagina, 1), 50),
+                                                incluir_texto=incluir_texto)
 
     if data and "documents" not in data and "total" not in data:
         claves = ", ".join(list(data.keys())[:8])
@@ -965,10 +981,11 @@ async def buscar_tesis(
 async def investigar_criterio(
     tema: str,
     epocas: list[str] | None = None,
-    limite: int = 12,
-    incluir_texto: bool = False,
+    limite: int = 3,
+    incluir_texto: bool = True,
+    fuente: str = "auto",
 ) -> str:
-    """Investigación jerárquica en el SJF: consulta el corpus POR ETAPAS siguiendo el
+    """Investigación jerárquica primero en el acervo en línea de KriteriusMX: consulta el corpus POR ETAPAS siguiendo el
     orden de obligatoriedad y se detiene al reunir suficiente criterio vinculante.
 
     ÚSALA cuando el usuario quiera saber "qué dice la Corte" sobre un tema, buscar el
@@ -979,11 +996,20 @@ async def investigar_criterio(
         tema: Tema o expresión a investigar, p. ej. "interés legítimo ambiental".
         epocas: Filtro opcional de épocas ("5a" a "12a"). Sin filtro, todas.
         limite: Máximo de criterios a devolver.
-        incluir_texto: Si True, agrega un extracto del texto de cada criterio.
+        incluir_texto: Entrega el texto íntegro conservado, o un extracto si solo hay ficha oficial.
+        fuente: "auto" consulta primero Kriterius. "oficial" inicia en el portal judicial.
 
     Returns:
         Criterios ordenados por obligatoriedad, cada uno con su link directo.
     """
+    if fuente not in ("auto", "oficial"):
+        return 'fuente debe ser "auto" u "oficial".'
+    if fuente == "auto" and _hay_respaldo():
+        resultados = sjf_local.buscar(tema, epocas=epocas)
+        if resultados:
+            return sjf_local.formatear_busqueda(
+                resultados[:max(1, min(limite, 50))], tema, por_pagina=max(1, min(limite, 50)),
+                incluir_texto=incluir_texto)
     # Los rangos son los de _rango_organo / NOMBRE_ORGANO: 0 Pleno, 1 Primera Sala,
     # 2 Segunda Sala, 3 Salas históricas, 4 Plenos Regionales, 5 Plenos de Circuito,
     # 6 TCC, 7 TDJ, 8 otros. Antes decía 6 para "Plenos Regionales" y 8 para
@@ -1018,7 +1044,8 @@ async def investigar_criterio(
             # por etapas se reduce a tomar los más vinculantes de esa lista.
             resultados = sjf_local.buscar(tema, epocas=epocas)[:max(1, int(limite))]
             return sjf_local.formatear_busqueda(resultados, tema, _motivo_respaldo(e),
-                                                por_pagina=max(1, int(limite)))
+                                                por_pagina=max(1, int(limite)),
+                                                incluir_texto=incluir_texto)
     docs = data.get("documents") or []
     total = data.get("total", 0)
     if not docs:
@@ -1125,6 +1152,44 @@ async def _repo_tesis_por_clave(clave: str) -> list[dict]:
     return [repositorio_scjn.tesis_a_sjf(r) for r in exactas]
 
 
+async def _gaceta_por_registro(ius: str) -> dict | None:
+    """Coteja la identidad de la búsqueda oficial antes de atribuir el texto de la Gaceta."""
+    if not re.fullmatch(r"[1-9][0-9]{5,7}", ius):
+        return None
+    try:
+        datos = await _sjf_fetch("/tesis?page=0&size=5", method="POST",
+                                 json_body=_search_body(ius, None, False))
+    except (RuntimeError, httpx.HTTPError):
+        return None
+    documentos = datos.get("documents") if isinstance(datos, dict) else None
+    if not isinstance(documentos, list):
+        return None
+    oficiales = [d for d in documentos if isinstance(d, dict) and str(d.get("ius")) == ius]
+    if len(oficiales) != 1:
+        return None
+    d = oficiales[0]
+    clave = _strip_html(d.get("claveTesis"))
+    rubro = " ".join(_strip_html(d.get("rubro")).casefold().split())
+    epoca = _numero_epoca(d.get("epocaAbr") or d.get("localizacion") or "")
+    if not clave or not rubro or not epoca:
+        return None
+    candidatas = [r for r in sjf_local.obtener(clave, exacta=True)
+                  if r.get("epoca") == f"{epoca}a"
+                  and "".join(r["clave"].casefold().split()) == "".join(clave.casefold().split())
+                  and " ".join(r["rubro"].casefold().split()) == rubro]
+    if len(candidatas) != 1:
+        return None
+    ficha = candidatas[0]
+    previo = sjf_local.registro(ficha)
+    if (previo and str(previo) != ius) or not (ficha.get("texto") or "").strip():
+        return None
+    return {
+        **ficha,
+        "registro_digital": int(ius),
+        "fuente_identificacion": "Registro cotejado con la búsqueda del SJF por época, clave y rubro.",
+    }
+
+
 @mcp.tool()
 async def ver_tesis(registro_digital: int | str) -> str:
     """Obtiene el texto íntegro de una tesis del SJF por su número de registro digital
@@ -1186,6 +1251,10 @@ async def ver_tesis(registro_digital: int | str) -> str:
             return ("\n\n" + "=" * 60 + "\n\n").join(
                 sjf_local.formatear_tesis(h) for h in hallazgos[:3])
 
+        ficha = await _gaceta_por_registro(crudo)
+        if ficha:
+            return sjf_local.formatear_tesis(ficha)
+
     # El API exige isSemanal=true para tesis del Semanario en curso y isSemanal=false
     # para las históricas; el valor equivocado devuelve 404. Se prueban ambos.
     d, fallos, bloqueo = None, [], None
@@ -1220,11 +1289,10 @@ async def ver_tesis(registro_digital: int | str) -> str:
         # digital, así que no hay por dónde buscar ESTE número. Lo honesto es decirlo y
         # ofrecer el camino que sí existe, la clave.
         if _hay_respaldo():
-            return (f"{bloqueo}\n\nEl Repositorio de la SCJN tampoco la entregó. Hay un "
-                    f"acervo local de la Gaceta oficial ({sjf_local.cobertura()}), pero "
+            return (f"{bloqueo}\n\nEl Repositorio de la SCJN tampoco la entregó. Está en línea el "
+                    f"acervo de KriteriusMX de la Gaceta oficial ({sjf_local.cobertura()}), pero "
                     f"no consta en él una correspondencia para este registro digital. "
-                    f"La Gaceta impresa no lo publica, solo la clave. Usa buscar_tesis con el tema —cae al acervo "
-                    f"local automáticamente— y luego ver_tesis con la clave que aparezca, "
+                    f"La Gaceta impresa no lo publica. La herramienta buscar_tesis con el tema entrega los textos del acervo en línea. También puedes usar "
                     f"p. ej. ver_tesis(\"1a./J. 45/2026 (12a.)\").")
         return f"{bloqueo}\n\nEl Repositorio de la SCJN tampoco la entregó."
     detalle = (" Detalle → " + " | ".join(fallos) + ".") if fallos else ""
@@ -3769,7 +3837,7 @@ def _linea_estado_sjf_local() -> str:
                 "ver_tesis dependen de las capturas semanales disponibles")
     return (f"SJF acervo propio: {sjf_local.cobertura()}. "
             "Primera fuente de ver_tesis, sin red cuando consta la clave o el IUS. "
-            "Las búsquedas lo usan como respaldo si falla la fuente oficial.")
+            "Las búsquedas por tema entregan primero los textos conservados en KriteriusMX.")
 
 
 def _linea_estado_tepjf() -> str:

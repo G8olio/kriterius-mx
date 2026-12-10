@@ -500,7 +500,7 @@ def _consulta_fts(texto: str) -> str:
 
 def buscar(consulta: str, *, epocas: list[str] | None = None,
            tipo: str | None = None, incluir_precedentes: bool = False,
-           tope: int = TOPE_RELEVANCIA) -> list[dict]:
+           tope: int = TOPE_RELEVANCIA, orden: str = "jerarquia") -> list[dict]:
     """Las tesis más relevantes, ya ordenadas por la prelación del proyecto:
     órgano (Pleno > Salas > Plenos Regionales > Plenos de Circuito > TCC),
     jurisprudencia antes que aislada, época más reciente, coincidencia en el rubro
@@ -523,7 +523,11 @@ def buscar(consulta: str, *, epocas: list[str] | None = None,
     if nums:
         sql += " AND epoca_n IN (%s)" % ",".join("?" * len(nums))
         args += nums
-    sql += " ORDER BY rank LIMIT ?"
+    if orden == "fecha":
+        sql += (" ORDER BY COALESCE((SELECT json_extract(d.json, '$.publicacion_sjf') "
+                "FROM docs d WHERE d.rowid = criterios.rowid), CAST(anio AS TEXT)) DESC, rank LIMIT ?")
+    else:
+        sql += " ORDER BY rank LIMIT ?"
     args.append(int(tope))
 
     with _candado:
@@ -536,7 +540,7 @@ def buscar(consulta: str, *, epocas: list[str] | None = None,
             # Consulta que FTS5 no supo leer pese al entrecomillado: sin resultados
             # es mejor respuesta que una traza.
             return []
-        orden = sorted(filas, key=lambda f: (
+        priorizadas = filas if orden == "fecha" else sorted(filas, key=lambda f: (
             f[2],                       # rango de órgano
             f[1] != "J",                # jurisprudencia antes que aislada
             -f[3],                      # época más reciente
@@ -544,7 +548,7 @@ def buscar(consulta: str, *, epocas: list[str] | None = None,
             -f[4],                      # año más reciente
             f[5],                       # BM25
         ))
-        ids = [f[0] for f in orden]
+        ids = [f[0] for f in priorizadas]
         if not ids:
             return []
         crudos = dict(_db.execute(
@@ -565,7 +569,7 @@ def _plegar(s: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", s)
 
 
-def obtener(clave: str) -> list[dict]:
+def obtener(clave: str, *, exacta: bool = False) -> list[dict]:
     """Las tesis con esa clave. Devuelve lista porque una clave puede aparecer en
     dos libros (reimpresión o corrección de rubro) y ocultarlo sería mentir.
 
@@ -578,11 +582,12 @@ def obtener(clave: str) -> list[dict]:
     if not objetivo:
         return []
     ids = list(_por_clave.get(objetivo) or [])
-    if not ids:
+    if not ids and not exacta:
         ids = [i for k, v in _por_clave.items() if k.startswith(objetivo) for i in v]
     if not ids:
         return []
-    ids = ids[:20]
+    if not exacta:
+        ids = ids[:20]
     with _candado:
         filas = _db.execute(
             "SELECT rowid, json FROM docs WHERE rowid IN (%s)" % ",".join("?" * len(ids)),
@@ -722,9 +727,12 @@ def linea(r: dict, n: int) -> list[str]:
     return L
 
 
-def formatear_busqueda(resultados: list[dict], consulta: str, motivo: str,
-                       pagina: int = 1, por_pagina: int = 20) -> str:
-    encabezado = aviso(motivo)
+def formatear_busqueda(resultados: list[dict], consulta: str, motivo: str | None = None,
+                       pagina: int = 1, por_pagina: int = 20,
+                       incluir_texto: bool = False, orden: str = 'jerarquia') -> str:
+    encabezado = aviso(motivo) if motivo else (
+        'ACERVO DE KRITERIUS — consulta directa al repositorio permanente, sin peticiones externas. '
+        f'Cobertura: {cobertura()}. La copia fechada no certifica cambios posteriores de vigencia.')
     if not resultados:
         return (f"{encabezado}\n\nSin resultados en el acervo local para "
                 f"'{consulta}'. Prueba con menos palabras o con sinónimos. "
@@ -737,16 +745,15 @@ def formatear_busqueda(resultados: list[dict], consulta: str, motivo: str,
 
     L = [encabezado, "",
          f"{total} resultado(s) en el acervo local, página {pagina} de {paginas}.",
-         "Orden: jerarquía de obligatoriedad (órgano → jurisprudencia → época "
-         "reciente → coincidencia en rubro).", ""]
+         ("Orden: publicación más reciente." if orden == 'fecha' else
+          "Orden: jerarquía de obligatoriedad (órgano → jurisprudencia → época "
+          "reciente → coincidencia en rubro)."), ""]
     n = (pagina - 1) * por_pagina
     for r in trozo:
         n += 1
-        L += linea(r, n) + [""]
+        L += ([f'Resultado {n}', formatear_tesis(r)] if incluir_texto else linea(r, n)) + [""]
     if pagina < paginas:
         L.append(f"Hay más: pide la página {pagina + 1}.")
-    L.append("Para el texto íntegro: ver_tesis(clave) con la clave de la tesis, "
-             "p. ej. ver_tesis(\"1a./J. 45/2026 (12a.)\").")
     return "\n".join(L)
 
 
@@ -754,13 +761,15 @@ def formatear_tesis(r: dict, motivo: str | None = None) -> str:
     g = r.get("gaceta") or {}
     origen = aviso(motivo) if motivo else (
         "ACERVO DE KRITERIUS — texto completo consultado directamente en el repositorio "
-        "permanente del servidor, sin consultar portales externos. Procede de la Gaceta "
+        "permanente de KriteriusMX. Procede de la Gaceta "
         f"oficial y las fichas semanales conservadas ({cobertura()}). "
         "Se conserva la fecha de la fuente; no certifica cambios posteriores de vigencia jurídica.")
     L = [origen, "", r.get("rubro") or "", "",
          r.get("organo") or "",
          f"{_tipo_largo(r)} {r.get('clave')} · {_epoca_larga(r.get('epoca'))}",
          _localizacion(r)]
+    if r.get("fuente_identificacion"):
+        L.append(r["fuente_identificacion"])
     if r.get("publicacion_sjf"):
         L.append(f"Publicación en el SJF: {_fecha_larga(r['publicacion_sjf'])}"
                  + (f" · obligatoria desde el {_fecha_larga(r['obligatoria_desde'])}"
