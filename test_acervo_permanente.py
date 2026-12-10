@@ -15,6 +15,44 @@ VISIBLE = (Path(__file__).parent / 'fixtures_semanal/2032910.txt').read_text()
 
 
 class AcervoPermanente(unittest.TestCase):
+    def test_consulta_normal_devuelve_el_texto_de_la_gaceta_sin_red(self):
+        import kriterius_mx as k
+        texto = "interés suspensional " + "párrafo de la Gaceta. " * 60 + "FIN DEL CRITERIO."
+        ficha = {"id": "gaceta-prueba", "epoca": "12a", "clave": "P./J. 1/2026 (12a.)",
+                 "tipo": "J", "rubro": "INTERÉS SUSPENSIONAL.", "texto": texto,
+                 "precedentes": ["Sentencia que motivó el criterio."],
+                 "fuente_pdf": "https://www.scjn.gob.mx/libro.pdf"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base.jsonl"
+            base.write_text(json.dumps(ficha))
+            local.cargar(base, root / "meta.json", None, None, root / "capturas")
+            with patch.object(httpx.AsyncClient, "send", side_effect=AssertionError("red")) as red:
+                for consultar in (k.buscar_tesis, k.investigar_criterio):
+                    resultado = asyncio.run(consultar("interés suspensional"))
+                    for literal in (texto, ficha["clave"], ficha["precedentes"][0], ficha["fuente_pdf"]):
+                        self.assertIn(literal, resultado)
+                red.assert_not_called()
+
+    def test_registro_pendiente_exige_una_identidad_oficial_exacta(self):
+        import kriterius_mx as k
+        ficha = {"epoca": "12a", "clave": "(V Región)4o.6 A (12a.)", "rubro": "PRUEBA.",
+                 "texto": "Texto conservado."}
+        oficial = {"ius": 2032763, "claveTesis": ficha["clave"], "epocaAbr": "12a. Época",
+                   "rubro": ficha["rubro"]}
+        def cotejar(datos, candidatas):
+            with patch.object(k, "_sjf_fetch", AsyncMock(return_value={"documents": datos})), \
+                 patch.object(local, "obtener", return_value=candidatas):
+                return asyncio.run(k._gaceta_por_registro("2032763"))
+        self.assertEqual(cotejar([oficial], [ficha])["texto"], ficha["texto"])
+        self.assertNotIn("registro_digital", ficha)
+        for cambio in ({"ius": 2032764}, {"rubro": "OTRO."}, {"epocaAbr": "11a. Época"},
+                       {"claveTesis": "otra"}, {"claveTesis": ""}):
+            self.assertIsNone(cotejar([{**oficial, **cambio}], [ficha]))
+        self.assertIsNone(cotejar([oficial, oficial], [ficha]))
+        self.assertIsNone(cotejar([oficial], [ficha, ficha]))
+        self.assertIsNone(cotejar([oficial], [{**ficha, "registro_digital": 2032764}]))
+
     def test_textos_propios_por_clave_y_registro_sin_http(self):
         import kriterius_mx as k
         with tempfile.TemporaryDirectory() as tmp:
@@ -50,9 +88,11 @@ class AcervoPermanente(unittest.TestCase):
             # La falta de correspondencia documentada conserva la consulta oficial.
             vivo = {'rubro':'FUERA DEL ACERVO', 'texto':'Texto oficial nuevo.', 'ius':2032003}
             with patch.object(semanal, 'obtener', return_value=None), \
-                 patch.object(k, '_sjf_fetch', AsyncMock(return_value=vivo)) as fuente:
+                 patch.object(k, '_sjf_fetch', AsyncMock(side_effect=[{'documents': []}, vivo])) as fuente:
                 self.assertIn(vivo['texto'], asyncio.run(k.ver_tesis(2032003)))
-                fuente.assert_awaited_once()
+                self.assertEqual(fuente.await_count, 2)
+                self.assertEqual(fuente.await_args_list[0].kwargs['method'], 'POST')
+                self.assertIn('/tesis/2032003?', fuente.await_args_list[1].args[0])
 
     def test_busqueda_y_lectura_despues_de_diez_anios(self):
         import kriterius_mx as k
