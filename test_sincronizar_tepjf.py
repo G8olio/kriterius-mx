@@ -57,17 +57,17 @@ vivo = s._vigencia("11/2018", "tesisjur.aspx?idtesis=11/2018&tpoBusqueda=S")
 comprobar("un criterio vigente se marca vigente", vivo["vigente"] is True)
 comprobar("un criterio vigente no trae motivo", vivo["motivo_no_vigente"] is None)
 
-html_sentencia = ('#&De conformidad con lo determinado en la sentencia SUP-JRC-158/2018, el '
-                  'presente criterio se declaró no vigente.<a href="http://www.te.gob.mx/EE/'
-                  'SUP/2018/JRC/158/SUP_2018_JRC_158-799672.pdf" target=\'_blank\'> VER '
+html_sentencia = ('#&De conformidad con lo determinado en la sentencia SUP-REC-1715/2018 y acumulado, el '
+                  'presente criterio se declaró no vigente.<a href="https://www.te.gob.mx/portal/media/'
+                  'SentenciasN/pdf/Superior/SUP-REC-1715-2018.pdf" target=\'_blank\'> VER '
                   'SENTENCIA</a>&tesisjur.aspx?idtesis=47/2016&tpoBusqueda=S')
 muerto = s._vigencia("47/2016--No Vigente por Sentencia", html_sentencia)
 comprobar("un criterio derogado se marca no vigente", muerto["vigente"] is False)
 comprobar("se extrae el motivo", muerto["motivo_no_vigente"] == "Sentencia")
-comprobar("se extrae la nota", "SUP-JRC-158/2018" in (muerto["nota_vigencia"] or ""))
+comprobar("se extrae la nota", "SUP-REC-1715/2018" in (muerto["nota_vigencia"] or ""))
 comprobar("la nota va sin HTML", "<" not in (muerto["nota_vigencia"] or ""))
 comprobar("se extrae el link a la sentencia",
-          (muerto["url_vigencia"] or "").endswith("799672.pdf"))
+          (muerto["url_vigencia"] or "").endswith("SUP-REC-1715-2018.pdf"))
 
 reiterado = s._vigencia(
     "LIII/2024--No Vigente por Reiteración",
@@ -354,6 +354,13 @@ comprobar("un JSON de verdad no es bloqueo",
 comprobar("un JSON de objeto legítimo tampoco",
           not s._bloqueado(RespuestaFalsa(200, '{"sentencia":{"clave":"1/2020"}}')))
 
+
+print("\n== Importador IUS actual ==")
+import unittest
+import test_comparar_ius_electoral
+resultado = unittest.TextTestRunner(verbosity=2).run(
+    unittest.defaultTestLoader.loadTestsFromModule(test_comparar_ius_electoral))
+fallos += len(resultado.failures) + len(resultado.errors)
 
 print(f"\n{'TODO BIEN' if not fallos else f'{fallos} FALLA(S)'}")
 sys.exit(1 if fallos else 0)
