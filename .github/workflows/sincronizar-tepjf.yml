@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       documento:
-        description: 'Ruta del Word oficial en capturas_tepjf/'
+        description: 'Rutas Word oficiales en capturas_tepjf/, separadas por coma'
         required: true
         type: string
       fecha:
@@ -74,7 +74,8 @@ jobs:
                   raise SystemExit("Ruta inválida: use capturas_tepjf/ en la rama seleccionada")
               return str(ruta)
 
-          args = [archivo(os.environ["DOCUMENTO"], ".docx"),
+          args = [archivo(n.strip(), ".docx") for n in os.environ["DOCUMENTO"].split(",")]
+          args += [
                   "--fecha-observada", os.environ["FECHA"],
                   "--vigencia", os.environ["VIGENCIA"],
                   "--esperados", os.environ["ESPERADOS"],
