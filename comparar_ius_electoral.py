@@ -149,21 +149,29 @@ def _ficha(partes, vigencia):
 
 
 def leer_word(path, *, vigencia, esperados, vigentes_esperados=None, anio=None):
+    return leer_lotes([path], vigencia=vigencia, esperados=esperados,
+                      vigentes_esperados=vigentes_esperados, anio=anio)
+
+
+def leer_lotes(paths, *, vigencia, esperados, vigentes_esperados=None, anio=None):
     if vigencia not in ("todas", "vigentes", "no_vigentes"):
         raise CapturaInvalida("Filtro de vigencia inválido")
     if vigencia == "todas" and vigentes_esperados is None:
         raise CapturaInvalida("Se requiere conteo independiente de vigentes del mismo conjunto")
-    fichas, bloque = [], []
-    for p in _parrafos(path):
-        if p == "Justicia Electoral Digital":
-            if not bloque or bloque[-1] != "Tribunal Electoral del Poder Judicial de la Federación":
-                raise CapturaInvalida("Fin de ficha inesperado")
-            fichas.append(_ficha(bloque[:-1], vigencia))
-            bloque = []
-        else:
-            bloque.append(p)
-    if bloque:
-        raise CapturaInvalida("Documento incompleto: falta el fin de ficha")
+    fichas = []
+    for path in paths:
+        bloque = []
+        inicio = len(fichas)
+        for p in _parrafos(path):
+            if p == "Justicia Electoral Digital":
+                if not bloque or bloque[-1] != "Tribunal Electoral del Poder Judicial de la Federación":
+                    raise CapturaInvalida("Fin de ficha inesperado")
+                fichas.append(_ficha(bloque[:-1], vigencia))
+                bloque = []
+            else:
+                bloque.append(p)
+        if bloque or len(fichas) == inicio:
+            raise CapturaInvalida("Documento vacío o incompleto: falta el fin de ficha")
     if len(fichas) != esperados or not fichas:
         raise CapturaInvalida(f"Se esperaban {esperados} fichas, se leyeron {len(fichas)}")
     indice(fichas)
@@ -255,7 +263,7 @@ def comparar(anteriores, capturados):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("documento", type=Path)
+    p.add_argument("documentos", nargs="+", type=Path)
     p.add_argument("--snapshot", type=Path, default=Path("kriterius_datos/tepjf.jsonl"))
     p.add_argument("--informe", type=Path, required=True)
     p.add_argument("--fecha-observada", type=date.fromisoformat, required=True)
@@ -270,7 +278,7 @@ def main(argv=None):
         # convertirse accidentalmente en destino incluso mediante un alias.
         if a.informe.exists() or a.informe.resolve() == a.snapshot.resolve() or a.informe.name in ("tepjf.jsonl","tepjf.meta.json"):
             raise CapturaInvalida("El informe debe ser un archivo nuevo ajeno al acervo")
-        capturados = leer_word(a.documento, vigencia=a.vigencia, esperados=a.esperados,
+        capturados = leer_lotes(a.documentos, vigencia=a.vigencia, esperados=a.esperados,
                                vigentes_esperados=a.vigentes_esperados, anio=a.anio)
         if a.observaciones:
             incorporar_observaciones(capturados,json.loads(a.observaciones.read_text(encoding="utf-8")))
@@ -280,7 +288,7 @@ def main(argv=None):
         informe = comparar(anteriores,capturados)
         informe.update({"fuente": FUENTE, "fecha_observada": a.fecha_observada.isoformat(),
                         "filtro": {"anio":a.anio,"vigencia":a.vigencia},
-                        "sha256_documento":hashlib.sha256(a.documento.read_bytes()).hexdigest(),
+                        "documentos":[{"nombre":d.name,"sha256":hashlib.sha256(d.read_bytes()).hexdigest()} for d in a.documentos],
                         "sha256_snapshot":hashlib.sha256(a.snapshot.read_bytes()).hexdigest(),
                         "sha256_observaciones":hashlib.sha256(a.observaciones.read_bytes()).hexdigest() if a.observaciones else None})
         with a.informe.open("x",encoding="utf-8") as f:
