@@ -38,6 +38,12 @@ python comparar_ius_electoral.py captura-2026.docx \
   --informe informe-2026.json
 ```
 
+Si la selección requiere varios lotes de Word del mismo corte, pasar todos
+los archivos como argumentos posicionales y el total de fichas de la selección
+en --esperados. Se rechazan duplicados también entre lotes; las huellas de
+cada documento quedan enumeradas en el informe. En la Action manual, las
+rutas se proporcionan separadas por coma.
+
 Añadir `--observaciones observaciones.json` si se dispone de notas/enlaces
 constatados en las fichas. Es una lista de objetos con tipo, clave, fuente
 oficial y nota_vigencia y/o url_vigencia; no completar ligas que el portal no
