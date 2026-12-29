@@ -1,58 +1,96 @@
-# Sincronización semanal del snapshot del IUS Electoral (TEPJF).
-#
-# El servidor nunca le pega al TEPJF: sirve kriterius_datos/tepjf.jsonl, que este workflow
-# regenera y propone en un PR. Revisar el PR toma un minuto —lo que importa leer
-# son los cambios de vigencia— y al mezclarlo se dispara el autodespliegue.
-#
-# Por qué PR y no commit directo a main: un criterio que deja de estar vigente
-# merece ojos humanos, y si algún día el TEPJF devolviera basura con HTTP 200, el
-# PR es la última barrera antes de producción. El guardia del 95 % dentro del
-# script es la primera.
-name: Sincronizar TEPJF
+# Fase de transición asistida al IUS Electoral oficial; el acervo no se modifica.
+# La API antigua dejó de responder. No programar un nuevo sondeo hasta contar
+# con una fuente completa y autorizada; el Word se descarga en el portal oficial.
+name: Sincronizar TEPJF (comparación asistida)
 
 on:
-  schedule:
-    - cron: "0 12 * * 1"        # lunes 06:00 en Ciudad de México
-  workflow_dispatch:            # y a mano cuando haga falta
+  workflow_dispatch:
+    inputs:
+      documento:
+        description: 'Ruta del Word oficial en capturas_tepjf/'
+        required: true
+        type: string
+      fecha:
+        description: 'Fecha de observación YYYY-MM-DD'
+        required: true
+        type: string
+      vigencia:
+        description: 'Filtro observado en el portal'
+        required: true
+        type: choice
+        options:
+          - todas
+          - vigentes
+          - no_vigentes
+      esperados:
+        description: 'Número de fichas seleccionadas'
+        required: true
+        type: string
+      vigentes_esperados:
+        description: 'Número de vigentes comprobado (obligatorio para todas)'
+        required: false
+        type: string
+      anio:
+        description: 'Año filtrado; vacío si no se filtró por año'
+        required: false
+        type: string
+      observaciones:
+        description: 'JSON opcional de notas y ligas observado en capturas_tepjf/'
+        required: false
+        type: string
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  sincronizar:
+  comparar:
     runs-on: ubuntu-latest
-    # Se detiene al primer rechazo y reutiliza detalles sin cambios.
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-
-      - run: pip install httpx==0.28.1
-
-      - name: Bajar el corpus y armar el snapshot
+          python-version: '3.12'
+      - run: python -m unittest -v test_comparar_ius_electoral
+      - name: Comparar exportación oficial sin modificar el acervo
+        env:
+          DOCUMENTO: ${{ inputs.documento }}
+          FECHA: ${{ inputs.fecha }}
+          VIGENCIA: ${{ inputs.vigencia }}
+          ESPERADOS: ${{ inputs.esperados }}
+          VIGENTES: ${{ inputs.vigentes_esperados }}
+          ANIO: ${{ inputs.anio }}
+          OBSERVACIONES: ${{ inputs.observaciones }}
         run: |
-          python sincronizar_tepjf.py \
-            --salida kriterius_datos/tepjf.jsonl \
-            --meta kriterius_datos/tepjf.meta.json \
-            --resumen resumen_tepjf.md
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import comparar_ius_electoral as c
 
-      - name: Probar el snapshot nuevo antes de proponerlo
-        run: |
-          python test_tepjf.py
-          python test_sincronizar_tepjf.py
+          raiz = Path("capturas_tepjf").resolve()
+          def archivo(nombre, extension):
+              ruta = Path(nombre).resolve()
+              if not ruta.is_relative_to(raiz) or ruta.suffix.lower() != extension or not ruta.is_file():
+                  raise SystemExit("Ruta inválida: use capturas_tepjf/ en la rama seleccionada")
+              return str(ruta)
 
-      - name: Abrir el PR con el diff
-        uses: peter-evans/create-pull-request@v6
+          args = [archivo(os.environ["DOCUMENTO"], ".docx"),
+                  "--fecha-observada", os.environ["FECHA"],
+                  "--vigencia", os.environ["VIGENCIA"],
+                  "--esperados", os.environ["ESPERADOS"],
+                  "--informe", "informe_tepjf.json"]
+          for variable, opcion in (("VIGENTES","--vigentes-esperados"), ("ANIO","--anio")):
+              if os.environ[variable]:
+                  args.extend([opcion, os.environ[variable]])
+          if os.environ["OBSERVACIONES"]:
+              args.extend(["--observaciones", archivo(os.environ["OBSERVACIONES"],".json")])
+          raise SystemExit(c.main(args))
+          PY
+          git diff --exit-code -- kriterius_datos/tepjf.jsonl kriterius_datos/tepjf.meta.json
+      - name: Guardar informe para revisión
+        uses: actions/upload-artifact@v4
         with:
-          branch: tepjf/sincronizacion
-          title: "TEPJF: actualización del snapshot"
-          body-path: resumen_tepjf.md
-          commit-message: "TEPJF: snapshot sincronizado"
-          add-paths: |
-            kriterius_datos/tepjf.jsonl
-            kriterius_datos/tepjf.meta.json
-          delete-branch: true
+          name: comparacion-ius-electoral
+          path: informe_tepjf.json
+          if-no-files-found: error
+          retention-days: 30
