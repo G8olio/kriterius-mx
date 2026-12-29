@@ -67,6 +67,16 @@ class Comparacion(unittest.TestCase):
                 with self.assertRaises(c.CapturaInvalida):
                     self.leer(partes,**kw)
 
+    def test_lotes_reconcilian_total_y_rechazan_duplicados_cruzados(self):
+        otro = self.ruta.parent/"dos.docx"
+        word(self.ruta,ficha("10/2026"))
+        word(otro,ficha("9/2026"))
+        rs = c.leer_lotes([self.ruta,otro],vigencia="todas",esperados=2,
+                          vigentes_esperados=2,anio=2026)
+        self.assertEqual(len(rs),2)
+        with self.assertRaises(c.CapturaInvalida):
+            c.leer_lotes([self.ruta,self.ruta],vigencia="vigentes",esperados=2)
+
     def test_detecta_nota_y_liga_sin_cambio_de_vigencia(self):
         # Las asociaciones corresponden a las fichas observadas del IUS.
         # Los cuerpos de esta prueba son deliberadamente sintéticos.
